@@ -93,6 +93,17 @@ _lvo_unknown:
 	moveq	#-1,d0
 	rts
 
+| Takes ColdReboot()'s place in exec: stops the DMA, then goes on to the vector that was there (another driver's, or
+| exec's), with the registers and the stack of the caller.
+	.globl	_reboot_entry
+_reboot_entry:
+	subq.l	#4,sp
+	movem.l	d0-d1/a0-a1,-(sp)
+	jsr	_reboot_prepare
+	move.l	_old_reboot,16(sp)
+	movem.l	(sp)+,d0-d1/a0-a1
+	rts
+
 | ULONG call_timer(APTR function, struct AHIAudioCtrlDrv *): ahiac_PreTimer and ahiac_PostTimer want the audio
 | control in a2 and preserve every register but d0.
 	.globl	_call_timer

@@ -33,6 +33,12 @@ void audio_save(const struct board *b, const struct port *p, struct audio_saved 
 int audio_setup(const struct board *b, const struct port *p, unsigned silicon);
 int audio_restore(const struct board *b, const struct port *p, const struct audio_saved *s);
 
+/* A playback that nobody ended: AmigaOS restarted alone, the DMA did not. Stops its channel, then the audio. Only for a
+ * caller who knows that no program of this session plays. 1 if it stopped one, 0 if there was none, -1 if it goes on. */
+int audio_recover(const struct board *b, const struct port *p);
+/* HDMITest's public port while it plays: what it plays was not left behind. */
+#define AUDIO_TEST_PORT "HDMITest"
+
 /* Fast RAM the DMA reaches at its 68k address, on 64 bytes. Free it with FreeMem(). */
 APTR dma_alloc(const struct board *b, ULONG size);
 APTR dma_alloc_in(ULONG first, ULONG last, ULONG size); /* from `first` up to `last` */

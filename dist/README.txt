@@ -1,4 +1,4 @@
-emu68hdmi5.audio 4.3 (24.12.2026)
+emu68hdmi5.audio 4.4 (24.12.2026)
 =================================
 
 AHI driver for the HDMI output of the Raspberry Pi 5 and Compute Module 5,

@@ -62,6 +62,8 @@ static void show_dma(const struct board *b)
         printf("  %2u  %s  cs %08x  cb %08x  debug %08x  GIC id %u\n", i + DMA40_FIRST,
                dma40_idle(cs[i], cb[i]) ? "idle" : "busy", cs[i], cb[i],
                reg_read(base + DMA40_DEBUG), b->dma_irq[i]);
+        if (cb[i]) printf("      from %02x_%08x to %02x_%08x\n", reg_read(base + DMA40_SRC + 4) & 0xff,
+                          reg_read(base + DMA40_SRC), reg_read(base + DMA40_DESTI) & 0xff, reg_read(base + DMA40_DEST));
     }
     printf("  the driver would take channel %d\n", dma40_choose(b->dma_mask, cs, cb));
 }

@@ -28,8 +28,8 @@
 
 #define NAME "emu68hdmi5.audio"
 #define VERSION 4 /* the AHI version whose features are used: PreTimer and PostTimer */
-#define REVISION 3
-#define IDENT NAME " 4.3 (24.12.2026)"
+#define REVISION 4
+#define IDENT NAME " 4.4 (24.12.2026)"
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
@@ -80,7 +80,9 @@ static struct {
     struct Interrupt server;
     struct dma_irq irq;
     struct audio_saved saved;
+    volatile ULONG owned;      /* what reboot_prepare() has to undo: OWNS_* */
 } hw;
+enum { OWNS_NOTHING, OWNS_CHANNEL, OWNS_AUDIO /* and the channel */ };
 
 static struct SignalSemaphore gate; /* one AHIsub_AllocAudio(), Start(), Stop() or FreeAudio() at a time */
 static struct client *clients[CLIENTS_MAX];
@@ -89,8 +91,46 @@ static ULONG board_ok;
 static volatile ULONG master = PCM_UNITY;
 static struct hdmi5_status status = {.size = sizeof status};
 static int32_t sum[RING_FRAMES * 2];
+APTR old_reboot;                 /* ColdReboot()'s vector before ours, NULL: not replaced. entry.S goes on to it */
+static volatile ULONG rebooting; /* ColdReboot() was called: nothing starts any more */
 
 extern ULONG call_timer(APTR function, struct AHIAudioCtrlDrv *ctrl);
+
+/* ---- ColdReboot() ----
+ * It restarts the 68k alone: the DMA would go on reading, for ever, memory that the next session gives to others.
+ * Ctrl-Amiga-Amiga resets the whole Pi and needs nothing. */
+
+#define LVO_COLDREBOOT (-726)
+extern ULONG reboot_entry();
+
+/* Called by reboot_entry in the context of whoever reboots: no Wait(), no memory, no DOS. */
+void reboot_prepare(void)
+{
+    Disable(); /* the interrupt server would start the channel again */
+    rebooting = 1;
+    if (hw.owned) {
+        dma_stop(hw.irq.channel);
+        dma_clear(hw.irq.channel);
+        if (hw.owned == OWNS_AUDIO) audio_restore(&board, &board.ports[0], &hw.saved);
+    }
+    Enable();
+}
+
+/* Under Forbid(). */
+static void reboot_hook(void)
+{
+    if (!old_reboot) old_reboot = SetFunction((struct Library *)SysBase, LVO_COLDREBOOT, reboot_entry);
+}
+
+/* Under Forbid(). 0 if this code must stay: somebody replaced the vector after us, or a reboot is going through it. */
+static int reboot_unhook(void)
+{
+    if (!old_reboot) return 1;
+    if (rebooting || *(APTR *)((char *)SysBase + LVO_COLDREBOOT + 2) != (APTR)reboot_entry) return 0;
+    SetFunction((struct Library *)SysBase, LVO_COLDREBOOT, (ULONG (*)())old_reboot);
+    old_reboot = NULL;
+    return 1;
+}
 
 /* ---- The playing process ---- */
 
@@ -249,12 +289,23 @@ static void perform(void)
     struct timerequest *watch = reply ? (struct timerequest *)CreateIORequest(reply, sizeof *watch) : NULL;
     BYTE signal = AllocSignal(-1);
     ULONG *ring = NULL, *data, irq = 0;
-    int timer = 0, added = 0, channel = -1, stopped = 1;
+    int timer = 0, added = 0, channel = -1, stopped = 1, tested;
 
     status.fault = HDMI5_TIMER;
     if (!watch || signal < 0) goto done;
     timer = !OpenDevice((CONST_STRPTR)TIMERNAME, UNIT_VBLANK, (struct IORequest *)watch, 0);
     if (!timer) goto done;
+
+    /* The hardware is ours alone in this session, but for HDMITest: what plays now was left by the previous one. */
+    Forbid();
+    tested = FindPort((CONST_STRPTR)AUDIO_TEST_PORT) != NULL;
+    Permit();
+    if (!tested) {
+        int found = audio_recover(&board, port);
+        status.fault = HDMI5_STUCK;
+        if (found < 0) goto done;
+        status.recovered = found;
+    }
 
     status.fault = HDMI5_REFUSED;
     if (audio_refusal(&board, port, silicon)) goto done;
@@ -277,6 +328,7 @@ static void perform(void)
 
     status.fault = HDMI5_INTERRUPT;
     hw.irq.channel = board.dma + DMA40_CHANNEL(channel);
+    hw.owned = OWNS_CHANNEL;
     hw.irq.timer = board.timer;
     hw.irq.task = FindTask(NULL);
     hw.irq.mask = 1ul << signal;
@@ -290,9 +342,12 @@ static void perform(void)
 
     status.fault = HDMI5_SETUP;
     audio_save(&board, port, &hw.saved);
+    hw.owned = OWNS_AUDIO;
     if (audio_setup(&board, port, silicon)) {
         status.fault = HDMI5_OK;
-        dma_start(hw.irq.channel);
+        Disable();
+        if (!rebooting) dma_start(hw.irq.channel);
+        Enable();
         watch_again(watch);
         Forbid();
         status.playing = 1;
@@ -313,6 +368,7 @@ static void perform(void)
 
 done:
     if (channel >= 0) stopped = dma_stop(board.dma + DMA40_CHANNEL(channel)); /* taken, never started */
+    hw.owned = OWNS_NOTHING;
     if (added) RemIntServerEx(irq, &hw.server);
     if (!stopped) status.fault = HDMI5_STUCK; /* the DMA may still read the ring: it is lost */
     else if (ring) {
@@ -411,6 +467,8 @@ static void clear_status(void)
 /* Creates the process and waits until it plays. Under Forbid(), which its waits break. 0 if it could not. */
 static int start_hardware(void)
 {
+    if (rebooting) return 0;
+    reboot_hook();
     memset(&hw, 0, sizeof hw);
     hw.waiter = FindTask(NULL);
     hw.settle = START_SEGMENTS;
@@ -582,7 +640,7 @@ struct DriverBase *driver_open(struct DriverBase *base)
 BPTR driver_expunge(struct DriverBase *base)
 {
     BPTR segments = base->segments;
-    if (base->lib.lib_OpenCnt || status.clients || hw.running) {
+    if (base->lib.lib_OpenCnt || status.clients || hw.running || !reboot_unhook()) {
         base->lib.lib_Flags |= LIBF_DELEXP;
         return 0;
     }

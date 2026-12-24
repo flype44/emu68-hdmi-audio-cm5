@@ -28,6 +28,8 @@ struct hdmi5_status {
     ULONG fill_start_us;   /* fill_us, in the second after a program started */
     ULONG fill_slow;       /* segments that took more than 8 ms, half of what they last */
     ULONG fill_total_us;   /* all of them (it wraps): divide by refills */
+    /* 4.4 */
+    ULONG recovered;       /* 1: a DMA channel left playing by a previous AmigaOS session was stopped at this start */
 };
 
 enum {

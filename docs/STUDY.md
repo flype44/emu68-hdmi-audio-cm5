@@ -136,6 +136,13 @@ pectin (MIT, github.com/Cosmo/pectin); copying its code would require keeping it
    counters from memory, at an address taken before, or let `AHITest` print them.
    Read that way, LumiAMP on unit 0 in HiFi with 4.3: 944 s, no late segment, no FIFO error, 1.7 ms for a segment at
    worst, 0.18 ms on average.
+9. 4.4: AmigaOS restarted alone. With 4.3, `C:Emu68Reboot DISKFLUSH COLDREBOOT` while `AHITest` plays leaves channel 10
+   busy in the next session, CS 01FA000F, CB, SRC and DEST D0D0DEAD (overwritten control blocks), the FIFO enabled: seen
+   twice. 4.4 recovered it both times and played, no late segment, no FIFO error. The same reboot while 4.4 plays: channel
+   10 and the FIFO idle in the next session (twice: `AHITest`, then LumiAMP
+   with the final build). Another program had already replaced `ColdReboot()` there: the chain went through both, and
+   unloading the driver put that vector back. While a segment is sent DEST does not read as the FIFO's address
+   (7C721604 for 7C72001C), so it cannot tell whose channel it is. Not tried: a real crash, a refused unloading.
 
 ## Settled, and still to test
 

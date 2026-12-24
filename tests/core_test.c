@@ -77,6 +77,17 @@ static void test_dma(void)
     CHECK(dma40_choose(0xf80, cs, addr) == 11);
     CHECK(dma40_choose(0x780, cs, addr) == -1);
     CHECK(DMA40_CHANNEL(10) == 0x400);
+    {
+        uint32_t s[6] = {8, 8, 8, 8, 0x01fa000f, 8}, c[6] = {0, 0, 0, 0, 0xd0d0dead}; /* read on the CM5 */
+        CHECK(dma40_left(0xf80, s, c) == 10);
+        CHECK(dma40_left(0xb80, s, c) == -1); /* not for the 68k */
+        s[2] = 0x01fa0001; c[2] = 1;
+        CHECK(dma40_left(0xf80, s, c) == -1); /* which one? */
+        s[4] = 0x01000001;
+        CHECK(dma40_left(0xf80, s, c) == 8);
+        c[2] = 0;
+        CHECK(dma40_left(0xf80, s, c) == -1); /* other priorities; stopped */
+    }
 
     memset(cb, 0xa5, sizeof cb);
     CHECK(dma40_ring(cb, 0x08000040, 0x08001000, 6144, 3, 0x10, 0x7c72001c, 12));

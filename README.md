@@ -1,7 +1,7 @@
 # emu68hdmi5.audio
 
 AHI driver for the HDMI output of the Raspberry Pi 5 and Compute Module 5 (BCM2712), for a PiStorm under Emu68 and
-AmigaOS 3.x. Version 4.3 (24.12.2026).
+AmigaOS 3.x. Version 4.4 (24.12.2026).
 
 | Audio ID | Mode | Latency |
 |---|---|---|
@@ -37,11 +37,14 @@ Tried on one machine only: CM5 with D0 silicon and 2 GB, PiStorm32-lite, Emu68 1
 | | |
 |---|---|
 | Heard | the test tones at 1080p60; LumiAMP alone; LumiAMP and AmigaAMP together on one unit and on two (4.2); 720p60 (4.2) |
-| Checked by counters and by the DMA's data | four programs at once, a fifth refused, both latencies mixed, 80 quick starts and stops (4.2); two programs, 20 starts, unloading (4.3) |
+| Checked by counters and by the DMA's data | four programs at once, a fifth refused, both latencies mixed, 80 quick starts and stops (4.2); two programs, 20 starts, unloading (4.3); a cold reboot while playing (4.4) |
 | Not tried | a game, playback for hours, C1 silicon, a Pi 5, more than 2 GB, HDMI1, other physical modes than 1080p60 and 720p60, AHI 4 and 5 |
 
 Known problems:
 
+- Up to 4.3, `ColdReboot()` while a program plays leaves the DMA running in the next AmigaOS session: the last sounds
+  loop, the DMA follows overwritten memory, and the driver refuses to start. Fixed in 4.4. After a crash the DMA still
+  runs until the next program plays.
 - Low latency can miss a segment (a short glitch) during large copies or deletions in `RAM:`. Cause not proved.
 - One late segment per session was counted with LumiAMP (4.2). Not seen with 4.3 in 15 minutes, read without disturbing
   the driver: probably caused by the measurement (see `docs/STUDY.md`, step 8), not proved.
@@ -79,10 +82,18 @@ that build: keep them. For the same reason the flag arguments of `driver_start()
 | `dist/` | made by `make dist`, never edited; its text is `packaging/README.txt` |
 | `sdk/` | headers of others, see Licence |
 | `docs/STUDY.md` | hardware facts, traps, measurements, and the history of each step |
+| `docs/RESETGUARD.md` | why the DMA outlived a reboot of AmigaOS, and what 4.4 does about it |
 
 How it plays: the first `AHIsub_Start()` creates a process that takes a free DMA channel and starts an endless ring of
 12 segments of 16 ms. The channel interrupts after each segment; the process mixes the clients into the next one. Only
 the number of segments written ahead changes (12, or 3 with a low latency client): the hardware does not restart.
+
+AmigaOS can restart without the Pi. Two things keep the DMA from outliving it: the first start of the hardware puts
+`reboot_entry` (`entry.S`) in front of `ColdReboot()`, which stops the DMA and restores the registers; and each start
+first stops a channel left playing by a session that crashed (`audio_recover()`: HDMI0's audio runs without an owner,
+and one busy channel has the driver's priorities; its other registers cannot be trusted). So one
+driver at a time may use HDMI0's audio; `HDMITest` shows a public port while it plays, to be left alone. The driver stays
+in memory if another program replaced `ColdReboot()` after it. Ctrl-Amiga-Amiga resets the whole Pi: nothing to do.
 
 ## Tools
 
@@ -110,7 +121,8 @@ A change is checked with: `make test`; `AHITest` in the four modes, with `late`,
 - The interrupt is level triggered: the server must clear it, or the machine hangs.
 - The process stays at priority 5, by decision: higher could disturb games.
 - Opening the driver to read its counters while it starts causes a late segment by itself.
-- On the CM5, `ColdReboot()` hung with this Emu68. `config.txt` is only read again after a full reset or a power cycle.
+- On the CM5, `ColdReboot()` hung once with this Emu68; `C:Emu68Reboot DISKFLUSH COLDREBOOT` worked each time on
+  2026-12-24. `config.txt` is only read again after a full reset or a power cycle.
 
 ## Licence
 

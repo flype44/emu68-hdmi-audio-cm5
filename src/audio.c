@@ -93,14 +93,21 @@ void audio_save(const struct board *b, const struct port *p, struct audio_saved 
     s->gate = reg_read(b->dvp + DVP_GATE) & DVP_GATE_AUDIO(0);
 }
 
-int audio_restore(const struct board *b, const struct port *p, const struct audio_saved *s)
+/* 0 if the packet engine did not follow. */
+static int audio_silence(const struct port *p)
 {
-    unsigned i;
     int ok = slot_switch(p, 0);
     reg_write(p->mai + MAI_CTL, MAI_DLATE | MAI_ERRORE | MAI_ERRORF);
     reg_write(p->mai + MAI_CTL, MAI_RESET);
     reg_write(p->mai + MAI_CTL, MAI_ERRORF);
     reg_write(p->mai + MAI_CTL, MAI_FLUSH);
+    return ok;
+}
+
+int audio_restore(const struct board *b, const struct port *p, const struct audio_saved *s)
+{
+    unsigned i;
+    int ok = audio_silence(p);
     for (i = 0; s->address[i]; ++i) reg_write(s->address[i], s->value[i]);
     reg_write(p->mai + MAI_CTL, s->ctl & MAI_CHANNELS_MASK);
     if (ok) { /* never write a slot that is still being sent */
@@ -138,18 +145,24 @@ int audio_setup(const struct board *b, const struct port *p, unsigned silicon)
     return slot_switch(p, 1);
 }
 
-int dma_take(const struct board *b, ULONG block)
+/* CS and CB of the channels the 68k may use. */
+static void dma_read(const struct board *b, uint32_t cs[DMA40_COUNT], uint32_t cb[DMA40_COUNT])
 {
-    uint32_t cs[DMA40_COUNT], cb[DMA40_COUNT];
     unsigned i;
-    int n;
-    Forbid();
     for (i = 0; i < DMA40_COUNT; ++i) {
         ULONG channel = b->dma + i * 0x100;
         int ours = (b->dma_mask >> (i + DMA40_FIRST)) & 1;
         cs[i] = ours ? reg_read(channel + DMA40_CS) : 0;
         cb[i] = ours ? reg_read(channel + DMA40_CB) : 0;
     }
+}
+
+int dma_take(const struct board *b, ULONG block)
+{
+    uint32_t cs[DMA40_COUNT], cb[DMA40_COUNT];
+    int n;
+    Forbid();
+    dma_read(b, cs, cb);
     n = dma40_choose(b->dma_mask, cs, cb);
     if (n >= 0) reg_write(b->dma + DMA40_CHANNEL(n) + DMA40_CB, block >> 5); /* no longer idle: it is ours */
     Permit();
@@ -171,6 +184,23 @@ int dma_stop(ULONG channel)
         if (!wait_for(channel + DMA40_CB, 0xffffffff, 0)) return 0;
     }
     return dma40_idle(reg_read(channel + DMA40_CS), reg_read(channel + DMA40_CB));
+}
+
+int audio_recover(const struct board *b, const struct port *p)
+{
+    uint32_t cs[DMA40_COUNT], cb[DMA40_COUNT];
+    int n, stopped;
+    timer = b->timer;
+    if (!(reg_read(p->mai + MAI_CTL) & MAI_ENABLE)) return 0;
+    dma_read(b, cs, cb);
+    n = dma40_left(b->dma_mask, cs, cb);
+    if (n < 0) return 0;
+    stopped = dma_stop(b->dma + DMA40_CHANNEL(n));
+    dma_clear(b->dma + DMA40_CHANNEL(n));
+    audio_silence(p);
+    reg_write(p->mai + MAI_CTL, 0);
+    wait_for(p->mai + MAI_CTL, MAI_ENABLE | MAI_BUSY, 0);
+    return stopped ? 1 : -1;
 }
 
 /* Called by gic400.library's dispatcher. The line is level triggered: INT must be cleared here, or the

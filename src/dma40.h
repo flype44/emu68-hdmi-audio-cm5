@@ -14,6 +14,8 @@
 #define DMA40_CB    0x04u /* control block address >> 5 */
 #define DMA40_DEBUG 0x0cu
 #define DMA40_SRC   0x14u
+#define DMA40_DEST  0x1cu
+#define DMA40_DESTI 0x20u /* bits 0 to 7: the address above 4 GB */
 
 #define DMA40_CS_ACTIVE       (1ul << 0)
 #define DMA40_CS_END          (1ul << 1)
@@ -22,6 +24,7 @@
 #define DMA40_CS_TRANSACTIONS (1ul << 25)
 /* Protection 3, AXI priority 10, panic priority 15: the values of the HDMI nodes' "dmas" property. */
 #define DMA40_CS_POLICY ((3ul << 8) | (10ul << 16) | (15ul << 20))
+#define DMA40_CS_PRIORITIES (0xfful << 16)
 #define DMA40_DEBUG_ERRORS 0x0ful
 #define DMA40_DEBUG_RESET (1ul << 23)
 
@@ -47,6 +50,23 @@ static inline uint32_t le32(uint32_t v)
 static inline int dma40_idle(uint32_t cs, uint32_t cb)
 {
     return cb == 0 && !(cs & (DMA40_CS_ACTIVE | DMA40_CS_TRANSACTIONS | DMA40_CS_ERROR));
+}
+
+/* The channel out of `allowed` that a session that is over left playing, -1 if there is none or a doubt: the only busy
+ * one with the priorities we give. For when the audio still runs without an owner. CB, SRC and DEST cannot tell: the
+ * control blocks may be overwritten by then (seen on the CM5), and DEST does not read as the FIFO's address while a
+ * block is sent. cs[] and cb[] start at channel 6. */
+static inline int dma40_left(uint32_t allowed, const uint32_t cs[DMA40_COUNT], const uint32_t cb[DMA40_COUNT])
+{
+    unsigned i;
+    int left = -1;
+    for (i = 0; i < DMA40_COUNT; ++i) {
+        if (!(allowed & (1ul << (i + DMA40_FIRST))) || !cb[i]) continue;
+        if ((cs[i] & DMA40_CS_PRIORITIES) != (DMA40_CS_POLICY & DMA40_CS_PRIORITIES)) continue;
+        if (left >= 0) return -1;
+        left = (int)(i + DMA40_FIRST);
+    }
+    return left;
 }
 
 /* An idle channel out of `allowed`, -1 if there is none. cs[] and cb[] start at channel 6. */

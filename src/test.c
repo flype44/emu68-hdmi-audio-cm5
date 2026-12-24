@@ -33,6 +33,7 @@ const char VersionTag[] = "$VER: HDMITest 0.3 (24.12.2026)";
 #define TONE_SEGMENTS ((TONE_FRAMES + SEGMENT_FRAMES - 1u) / SEGMENT_FRAMES)
 
 struct Library *GIC400_Base;
+static struct MsgPort mark; /* tells the driver that this playback has an owner */
 
 /* The tone from frame `first`, then silence. */
 static void fill(ULONG *out, unsigned first, unsigned frames)
@@ -207,6 +208,10 @@ int main(void)
         FreeMem(plan, PLAN_BYTES);
         goto done;
     }
+    mark.mp_Node.ln_Type = NT_MSGPORT;
+    mark.mp_Node.ln_Name = (char *)AUDIO_TEST_PORT;
+    mark.mp_Flags = PA_IGNORE;
+    AddPort(&mark);
     n = dma_take(&b, plan_address);
     if (n < 0) {
         puts("HDMITest: no free DMA channel. Nothing was changed.");
@@ -257,6 +262,7 @@ int main(void)
         result = RETURN_FAIL;
     }
 done:
+    if (mark.mp_Node.ln_Name) RemPort(&mark);
     if (signal >= 0) FreeSignal(signal);
     if (timer_open) CloseDevice((struct IORequest *)watch);
     if (watch) DeleteIORequest((struct IORequest *)watch);
