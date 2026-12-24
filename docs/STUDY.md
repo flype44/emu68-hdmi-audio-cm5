@@ -134,6 +134,8 @@ pectin (MIT, github.com/Cosmo/pectin); copying its code would require keeping it
    **Measuring disturbs:** a call from a remote debugger to the driver's status (it opens the library by name) while the
    driver is being loaded and started gives 1 late segment, 3 times out of 3, and none without it, 3 out of 3. Read the
    counters from memory, at an address taken before, or let `AHITest` print them.
+   Read that way, LumiAMP on unit 0 in HiFi with 4.3: 944 s, no late segment, no FIFO error, 1.7 ms for a segment at
+   worst, 0.18 ms on average.
 
 ## Settled, and still to test
 

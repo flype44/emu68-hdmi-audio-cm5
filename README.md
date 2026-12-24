@@ -43,7 +43,8 @@ Tried on one machine only: CM5 with D0 silicon and 2 GB, PiStorm32-lite, Emu68 1
 Known problems:
 
 - Low latency can miss a segment (a short glitch) during large copies or deletions in `RAM:`. Cause not proved.
-- One late segment per session was counted with LumiAMP (4.2). Cause not known; not yet looked for with 4.3.
+- One late segment per session was counted with LumiAMP (4.2). Not seen with 4.3 in 15 minutes, read without disturbing
+  the driver: probably caused by the measurement (see `docs/STUDY.md`, step 8), not proved.
 - Once, with 4.1, programs were silent although registers and data were right; a reboot cured it. The suspect is the
   80 starts and stops made just before, each of which cut the audio packets. Since 4.2 they no longer do.
 - 640x480 at 50 Hz may have a TMDS clock under the 25 MHz that `hdmi_tmds()` accepts: the driver would refuse.
