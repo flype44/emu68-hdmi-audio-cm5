@@ -29,6 +29,16 @@ static void test_window(void)
     CHECK(window_map(w, 3, 0x10, 0x7e000000, 4) == 0);
     CHECK(window_map(w, 3, 0x11, 0x7c701400, 4) == 0);
     CHECK(window_map(w, 0, 0x10, 0x7c701400, 4) == 0);
+    { /* the 68k address that the SoC bus' ranges give since Emu68 26.0, and one that is the CPU's already */
+        uint32_t hi = 0, lo = 0xf4720000;
+        window_cpu(w, 3, &hi, &lo);
+        CHECK(hi == 0x10 && lo == 0x7c720000);
+        window_cpu(w, 3, &hi, &lo);
+        CHECK(hi == 0x10 && lo == 0x7c720000);
+        hi = 0; lo = 0x3d000000; /* in no window */
+        window_cpu(w, 3, &hi, &lo);
+        CHECK(hi == 0 && lo == 0x3d000000);
+    }
 }
 
 static void test_ram(void)

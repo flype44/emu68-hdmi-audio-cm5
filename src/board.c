@@ -64,7 +64,7 @@ static void read_windows(struct tree *t)
 
 /* CPU address of entry `index` of a child of the SoC bus: <address size>, translated by the bus' "ranges"
  * <child, CPU high, CPU low, size>. */
-static int soc_address(APTR soc, APTR key, LONG index, uint32_t *hi, uint32_t *lo, ULONG *size)
+static int soc_address(const struct tree *t, APTR soc, APTR key, LONG index, uint32_t *hi, uint32_t *lo, ULONG *size)
 {
     ULONG count, ranges, i;
     const ULONG *reg = cells(key, "reg", &count), *r = cells(soc, "ranges", &ranges);
@@ -75,6 +75,7 @@ static int soc_address(APTR soc, APTR key, LONG index, uint32_t *hi, uint32_t *l
         if (reg[0] < r[0] || offset >= r[3]) continue;
         *lo = r[2] + offset;
         *hi = r[1] + (*lo < offset);
+        window_cpu(t->windows, t->count, hi, lo);
         *size = reg[1];
         return 1;
     }
@@ -85,7 +86,7 @@ static ULONG soc_map(const struct tree *t, APTR soc, APTR key, LONG index, ULONG
 {
     uint32_t hi, lo;
     ULONG size;
-    if (!key || !soc_address(soc, key, index, &hi, &lo, &size) || size < bytes) return 0;
+    if (!key || !soc_address(t, soc, key, index, &hi, &lo, &size) || size < bytes) return 0;
     return window_map(t->windows, t->count, hi, lo, bytes);
 }
 
@@ -105,7 +106,7 @@ static void find_port(const struct tree *t, APTR soc, unsigned n, struct port *p
                         AUDIO_SLOT_OFFSET + AUDIO_SLOT_WORDS * 4);
     hd = list_index(key, "reg-names", "hd");
     p->mai = soc_map(t, soc, key, hd, MAI_BASE(n) + MAI_SMP + 4);
-    if (p->mai && soc_address(soc, key, hd, &hi, &lo, &size)) {
+    if (p->mai && soc_address(t, soc, key, hd, &hi, &lo, &size)) {
         p->mai += MAI_BASE(n);
         p->fifo_hi = hi;
         p->fifo_lo = lo + MAI_BASE(n) + MAI_DATA;

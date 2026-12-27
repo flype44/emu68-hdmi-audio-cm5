@@ -19,6 +19,19 @@ static inline uint32_t window_map(const struct window *w, unsigned count, uint32
     return 0;
 }
 
+/* The CPU address of a 68k address in a window. Since Emu68 26.0 the SoC bus' "ranges" give the 68k address, where they
+ * gave the CPU's: the DMA still needs that one. Any other address is left as it is. */
+static inline void window_cpu(const struct window *w, unsigned count, uint32_t *hi, uint32_t *lo)
+{
+    for (; count && !*hi; --count, ++w) {
+        uint32_t offset = *lo - w->m68k;
+        if (*lo < w->m68k || offset >= w->size) continue;
+        *lo = w->cpu_lo + offset;
+        *hi = w->cpu_hi + (*lo < offset);
+        return;
+    }
+}
+
 /* The RAM of a device tree's /memory node that the DMA reaches at the address the CPU uses. */
 struct ram { uint32_t first, bytes; };
 
