@@ -291,8 +291,46 @@ static void test_ahead(void)
     }
 }
 
+/* The interrupt server against a DMA that goes on alone. A late server, two ends for one interrupt, an end between the
+ * clearing of INT and the reading of CB: the count is that of the DMA at the next interrupt at the latest. */
+static void test_passed(void)
+{
+    const uint32_t blocks = 0x08000040, first = blocks >> 5;
+    uint32_t segment = 0, count = 0, now = 0, missed = 0, last = 0, i, seed = 1;
+    CHECK(dma40_passed(first + 1, blocks, 12, &segment, 0) == 1 && segment == 1);
+    CHECK(dma40_passed(first + 1, blocks, 12, &segment, 1) == 0 && segment == 1); /* counted already */
+    CHECK(dma40_passed(first + 1, blocks, 12, &segment, 0) == 1 && segment == 2); /* CB late */
+    CHECK(dma40_passed(first + 5, blocks, 12, &segment, 0) == 3 && segment == 5);
+    CHECK(dma40_passed(first + 2, blocks, 12, &segment, 0) == 9 && segment == 2); /* round the end */
+    CHECK(dma40_passed(0, blocks, 12, &segment, 0) == 1 && segment == 3);         /* not in the ring */
+    CHECK(dma40_passed(first + 12, blocks, 12, &segment, 0) == 1 && segment == 4);
+    segment = 11;
+    CHECK(dma40_passed(first, blocks, 12, &segment, 0) == 1 && segment == 0);
+
+    segment = 0;
+    for (i = 1; i < 20000; ++i) { /* times in us; segments of 16000 */
+        uint32_t end = (now / 16000 + 1) * 16000, passed, true_count;
+        seed = seed * 1103515245u + 12345u;
+        now = end + (seed >> 16) % (i % 50 ? 300 : 60000); /* the server runs late, now and then very late */
+        true_count = now / 16000;
+        passed = dma40_passed(first + true_count % 12, blocks, 12, &segment, count && now - last < 8000);
+        if (passed) last = now;
+        count += passed;
+        missed += passed ? passed - 1 : 0;
+        CHECK(count == true_count && segment == count % 12);
+    }
+    CHECK(missed > 100);
+
+    /* CB that always shows the segment before: no worse than counting the interrupts */
+    for (segment = count = 0, i = 1; i < 100; ++i) {
+        count += dma40_passed(first + (i - 1) % 12, blocks, 12, &segment, 0);
+        CHECK(count == i);
+    }
+}
+
 int main(void)
 {
+    test_passed();
     test_ahead();
     test_pcm();
     test_ring();

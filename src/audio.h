@@ -14,12 +14,16 @@ struct audio_saved {
     ULONG slot_on, ctl, gate;
 };
 
-/* The interrupt server's data. The server counts the blocks sent and signals the task. */
+/* The interrupt server's data. The server counts the segments sent and signals the task. */
 struct dma_irq {
     ULONG channel, timer;
+    ULONG blocks, segments;  /* the ring: its first control block, how many */
     struct Task *task;
     ULONG mask;
+    volatile ULONG stopping; /* to be set before dma_stop(): the server no longer starts the channel again */
+    ULONG segment;           /* the one being played */
     volatile ULONG count, calls, stuck, stamp, error, shortest, longest;
+    volatile ULONG missed;   /* segments whose end had no interrupt of its own: in `count` all the same */
 };
 
 /* Why HDMI0 cannot play now, NULL if it can. Writes nothing. To be called before anything else here. */

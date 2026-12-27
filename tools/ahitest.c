@@ -54,7 +54,11 @@ static void show(const struct hdmi5_status *s)
            s->refills ? s->fill_total_us / s->refills : 0, s->fill_slow);
     printf("  programs: %u allocated, %u playing; %u segments ahead; hardware started %u times\n", s->clients,
            s->active, s->ahead, s->starts);
-    if (s->size >= sizeof *s) printf("  DMA channels left by a previous session, stopped: %u\n", s->recovered);
+    if (s->size >= sizeof *s) {
+        printf("  DMA channels left by a previous session, stopped: %u\n", s->recovered);
+        printf("  interrupts missed %u, at most %u us apart; restarted after a fault: %u\n", s->missed, s->irq_gap_us,
+               s->restarted);
+    }
 }
 
 int main(void)

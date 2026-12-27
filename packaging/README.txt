@@ -1,4 +1,4 @@
-emu68hdmi5.audio 4.4 (24.12.2026)
+emu68hdmi5.audio 4.6 (27.12.2026)
 =================================
 
 AHI driver for the HDMI output of the Raspberry Pi 5 and Compute Module 5,
@@ -34,6 +34,8 @@ REMOVAL
 
   Choose other modes in AHI's preferences, then delete
   DEVS:AHI/emu68hdmi5.audio and DEVS:AudioModes/EMU68HDMI5, and reboot.
+
+With Emu68 26.0, version 4.6 or later is needed: an older one plays nothing.
 
 Tried on one machine only (CM5, 2 GB, D0 silicon).
 Licence: Mozilla Public License 2.0, see LICENSE.

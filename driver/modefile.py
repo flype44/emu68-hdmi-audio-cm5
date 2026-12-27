@@ -7,7 +7,7 @@ DRIVER = b"emu68hdmi5"  # DEVS:AHI/<this>.audio
 AUDIO_ID, VOLUME, PANNING, STEREO, HIFI = 0x80000064, 0x80000067, 0x80000068, 0x80000069, 0x8000006A
 NAME = 0x8000806D  # its value is an offset into the chunk, which AHI turns into an address
 
-MODES = [  # the last two digits choose the ring in driver.c, mode_geometry()
+MODES = [  # the last two digits choose the latency in driver.c, mode_low()
     (0x001F0510, 0, b"Pi5 HDMI:16 bit stereo 48 kHz"),
     (0x001F0511, 1, b"Pi5 HDMI:HiFi 24 bit stereo 48 kHz"),
     (0x001F0512, 0, b"Pi5 HDMI:16 bit stereo 48 kHz (low latency)"),

@@ -14,7 +14,7 @@ struct hdmi5_status {
     ULONG fault;      /* why the last playback stopped or did not start: HDMI5_* */
     ULONG detail;     /* fault: a register's value */
     ULONG segments, segment_frames;
-    ULONG interrupts, refills;
+    ULONG interrupts, refills; /* interrupts: segments played, the missed ones included */
     ULONG late;       /* times the DMA caught up with the mixer: heard as a glitch */
     ULONG wake_us;    /* interrupt to task, the worst */
     ULONG fill_us;    /* one segment made, the worst but for fill_start_us; other tasks' time included */
@@ -30,6 +30,10 @@ struct hdmi5_status {
     ULONG fill_total_us;   /* all of them (it wraps): divide by refills */
     /* 4.4 */
     ULONG recovered;       /* 1: a DMA channel left playing by a previous AmigaOS session was stopped at this start */
+    /* 4.5 */
+    ULONG missed;          /* segments that ended without an interrupt of their own: interrupts were held off */
+    ULONG irq_gap_us;      /* between two interrupts, the longest: 16000 is right */
+    ULONG restarted;       /* 1: the hardware was started again after a fault; `detail` is that fault's */
 };
 
 enum {

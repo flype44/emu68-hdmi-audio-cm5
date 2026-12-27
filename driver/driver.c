@@ -28,8 +28,8 @@
 
 #define NAME "emu68hdmi5.audio"
 #define VERSION 4 /* the AHI version whose features are used: PreTimer and PostTimer */
-#define REVISION 4
-#define IDENT NAME " 4.4 (24.12.2026)"
+#define REVISION 6
+#define IDENT NAME " 4.6 (27.12.2026)"
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
@@ -52,6 +52,7 @@ struct DriverBase {
 #define LINGER_SEGMENTS 313u /* 5 s of silence after the last program */
 #define START_SEGMENTS 63u   /* 1 s: hdmi5_status.fill_start_us */
 #define WATCH_US 250000
+#define PRIORITY 11 /* above the RAM: handler and the file systems (10), which can keep the CPU for longer than 48 ms */
 
 /* One per AHIsub_AllocAudio(). The flags change under Forbid(). */
 struct client {
@@ -75,6 +76,8 @@ static struct {
     volatile ULONG running;    /* from before the process is created until its last instruction of ours */
     volatile ULONG ready;
     volatile ULONG closing;    /* no program can join any more */
+    ULONG again;               /* a fault while programs play: perform() is to run once more */
+    ULONG retried;             /* it did: only once */
     ULONG first_interrupt;     /* irq.count when the counters were cleared */
     ULONG settle;              /* segments left of the second after a program started */
     struct Interrupt server;
@@ -265,6 +268,8 @@ static void play(const struct port *port, ULONG *data, struct timerequest *watch
             if (time > status.wake_us) status.wake_us = time;
         }
         status.interrupts = hw.irq.count - hw.first_interrupt;
+        status.missed = hw.irq.missed;
+        status.irq_gap_us = hw.irq.longest;
         if (signals & watch_mask) {
             WaitIO((struct IORequest *)watch);
             watch_again(watch);
@@ -279,6 +284,19 @@ static void play(const struct port *port, ULONG *data, struct timerequest *watch
     }
 }
 
+/* After play(). A fault is not the programs' doing, and AHI has no way to tell them: they would wait for ever. The
+ * hardware is started again for them, once. Otherwise nobody can join any more. */
+static void after_play(void)
+{
+    Forbid();
+    if (!hw.closing) {
+        look_ahead();
+        if (status.active && !hw.retried && !rebooting) hw.again = hw.retried = 1;
+        else hw.closing = 1;
+    }
+    Permit();
+}
+
 /* Sets everything up, plays, puts everything back. */
 static void perform(void)
 {
@@ -289,7 +307,7 @@ static void perform(void)
     struct timerequest *watch = reply ? (struct timerequest *)CreateIORequest(reply, sizeof *watch) : NULL;
     BYTE signal = AllocSignal(-1);
     ULONG *ring = NULL, *data, irq = 0;
-    int timer = 0, added = 0, channel = -1, stopped = 1, tested;
+    int timer = 0, added = 0, channel = -1, stopped = 1, tested, started = 0;
 
     status.fault = HDMI5_TIMER;
     if (!watch || signal < 0) goto done;
@@ -328,8 +346,13 @@ static void perform(void)
 
     status.fault = HDMI5_INTERRUPT;
     hw.irq.channel = board.dma + DMA40_CHANNEL(channel);
-    hw.owned = OWNS_CHANNEL;
+    Disable(); /* reboot_prepare() undoes what is owned: nothing may be done after it */
+    if (!rebooting) hw.owned = OWNS_CHANNEL;
+    Enable();
+    if (!hw.owned) goto done;
     hw.irq.timer = board.timer;
+    hw.irq.blocks = (ULONG)ring;
+    hw.irq.segments = RING_SEGMENTS;
     hw.irq.task = FindTask(NULL);
     hw.irq.mask = 1ul << signal;
     hw.server.is_Node.ln_Type = NT_INTERRUPT;
@@ -343,11 +366,16 @@ static void perform(void)
     status.fault = HDMI5_SETUP;
     audio_save(&board, port, &hw.saved);
     hw.owned = OWNS_AUDIO;
-    if (audio_setup(&board, port, silicon)) {
-        status.fault = HDMI5_OK;
+    if (!rebooting && audio_setup(&board, port, silicon)) {
         Disable();
-        if (!rebooting) dma_start(hw.irq.channel);
+        if (!rebooting) {
+            dma_start(hw.irq.channel);
+            started = 1;
+        }
         Enable();
+    }
+    if (started) { /* else the registers are put back at once, for the next session if this one reboots */
+        status.fault = HDMI5_OK;
         watch_again(watch);
         Forbid();
         status.playing = 1;
@@ -356,11 +384,12 @@ static void perform(void)
         if (hw.waiter) Signal(hw.waiter, SIGF_SINGLE);
         Permit();
         play(port, data, watch, RING_AHEAD_LOW);
-        hw.closing = 1; /* after a fault too */
+        after_play();
         AbortIO((struct IORequest *)watch);
         WaitIO((struct IORequest *)watch);
         status.playing = 0;
     }
+    hw.irq.stopping = 1;
     stopped = dma_stop(hw.irq.channel);
     channel = -1;
     dma_clear(hw.irq.channel);
@@ -369,6 +398,7 @@ static void perform(void)
 done:
     if (channel >= 0) stopped = dma_stop(board.dma + DMA40_CHANNEL(channel)); /* taken, never started */
     hw.owned = OWNS_NOTHING;
+    if (!started || !stopped) hw.closing = 1;
     if (added) RemIntServerEx(irq, &hw.server);
     if (!stopped) status.fault = HDMI5_STUCK; /* the DMA may still read the ring: it is lost */
     else if (ring) {
@@ -386,6 +416,15 @@ static void process_entry(void)
 {
     hw.process = FindTask(NULL);
     perform();
+    if (hw.again && status.fault != HDMI5_STUCK) {
+        Forbid();
+        memset(&hw.irq, 0, sizeof hw.irq);
+        hw.first_interrupt = 0;
+        hw.settle = START_SEGMENTS;
+        status.restarted = 1;
+        Permit();
+        perform();
+    }
     /* Nothing of ours may run once the waiter does: this Forbid() ends with the process, in dos.library. */
     Forbid();
     hw.running = 0;
@@ -474,7 +513,7 @@ static int start_hardware(void)
     hw.settle = START_SEGMENTS;
     SetSignal(0, SIGF_SINGLE);
     hw.running = 1;
-    if (!CreateNewProcTags(NP_Entry, (ULONG)process_entry, NP_Name, (ULONG)name, NP_Priority, 5,
+    if (!CreateNewProcTags(NP_Entry, (ULONG)process_entry, NP_Name, (ULONG)name, NP_Priority, PRIORITY,
                            NP_StackSize, 32768, NP_CopyVars, FALSE, NP_WindowPtr, -1,
                            NP_CurrentDir, 0, NP_HomeDir, 0, TAG_DONE)) {
         status.fault = HDMI5_PROCESS;
@@ -519,7 +558,10 @@ ULONG driver_start(volatile ULONG flags, struct AHIAudioCtrlDrv *ctrl)
     if (!others || !hw.running) clear_status();
     p->active = 1;
     if (hw.running) {
-        if (!others) hw.first_interrupt = hw.irq.count;
+        if (!others) {
+            hw.first_interrupt = hw.irq.count;
+            hw.irq.missed = hw.irq.longest = 0;
+        }
         hw.settle = START_SEGMENTS;
         Signal(hw.process, SIGBREAKF_CTRL_D);
     } else ok = start_hardware();

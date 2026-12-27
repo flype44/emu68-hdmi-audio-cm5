@@ -203,28 +203,35 @@ int audio_recover(const struct board *b, const struct port *p)
     return stopped ? 1 : -1;
 }
 
+#define SOON_US 8000 /* half a segment */
+
 /* Called by gic400.library's dispatcher. The line is level triggered: INT must be cleared here, or the
  * interrupt comes back for ever. If it does not clear, the channel is reset: that ends it too. */
 ULONG dma_irq_server(register struct dma_irq *q __asm("a1"))
 {
-    ULONG cs = reg_read(q->channel + DMA40_CS), time, gap;
+    ULONG cs = reg_read(q->channel + DMA40_CS), time, gap, passed;
     ++q->calls;
     if (!(cs & DMA40_CS_INT)) return 0;
     if (cs & DMA40_CS_ERROR) q->error = cs;
-    reg_write(q->channel + DMA40_CS, DMA40_CS_POLICY | DMA40_CS_INT | (q->error ? 0 : DMA40_CS_ACTIVE));
+    reg_write(q->channel + DMA40_CS, DMA40_CS_POLICY | DMA40_CS_INT |
+              (q->error || q->stopping ? 0 : DMA40_CS_ACTIVE));
     if (!(reg_read(q->channel + DMA40_CS) & DMA40_CS_INT)) q->stuck = 0;
     else if (++q->stuck > 8) {
         q->error = cs;
         reg_write(q->channel + DMA40_DEBUG, reg_read(q->channel + DMA40_DEBUG) | DMA40_DEBUG_RESET);
     }
     time = reg_read(q->timer + 4);
+    gap = time - q->stamp;
+    passed = dma40_passed(reg_read(q->channel + DMA40_CB), q->blocks, q->segments, &q->segment,
+                          q->count && gap < SOON_US);
+    if (!passed) return 0;
     if (q->count) {
-        gap = time - q->stamp;
         if (gap < q->shortest) q->shortest = gap;
         if (gap > q->longest) q->longest = gap;
     }
     q->stamp = time;
-    ++q->count;
+    q->count += passed;
+    q->missed += passed - 1;
     Signal(q->task, q->mask);
     return 0;
 }

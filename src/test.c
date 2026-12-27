@@ -18,7 +18,7 @@
 #include "iec958.h"
 #include "tone.h"
 
-const char VersionTag[] = "$VER: HDMITest 0.3 (24.12.2026)";
+const char VersionTag[] = "$VER: HDMITest 0.4 (26.12.2026)";
 
 #define TONE_BYTES (TONE_FRAMES * 8u)
 #define SILENCE_BYTES (IEC958_FRAMES * 8u)
@@ -126,8 +126,8 @@ static int play_ring(const struct port *p, ULONG channel, ULONG *data, struct dm
     WaitIO((struct IORequest *)watch);
     printf("Ring: %u segments of %u bytes in %u ms (%u ms expected)\n", q->count, SEGMENT_BYTES, elapsed / 1000,
            TONE_SEGMENTS * SEGMENT_FRAMES / 48);
-    printf("Interrupts: %u, server calls %u, %u to %u us apart (16000 expected)\n", q->count, q->calls,
-           q->count > 1 ? q->shortest : 0, q->longest);
+    printf("Interrupts: %u, missed %u, server calls %u, %u to %u us apart (16000 expected)\n", q->count - q->missed,
+           q->missed, q->calls, q->count > 1 ? q->shortest : 0, q->longest);
     printf("Task: woken %u us after the interrupt at worst, a segment made in %u us at worst\n", late, work);
     printf("FIFO: ctl %08x%s%s\n", reg_read(p->mai + MAI_CTL), errors & MAI_ERRORE ? "  ran empty" : "",
            errors & MAI_ERRORF ? "  overflowed" : "");
@@ -228,6 +228,8 @@ int main(void)
         memset(&q, 0, sizeof q);
         q.channel = channel;
         q.timer = b.timer;
+        q.blocks = plan_address;
+        q.segments = SEGMENTS;
         q.task = FindTask(NULL);
         q.mask = 1ul << signal;
         q.shortest = 0xffffffff;
@@ -243,6 +245,7 @@ int main(void)
     else if (audio_setup(&b, p, silicon)) {
         result = args[0] ? play_ring(p, channel, plan + RING_OFFSET / 4, &q, watch) : play(p, channel, tone);
     } else puts("The audio infoframe did not start.");
+    q.stopping = 1;
     stopped = dma_stop(channel);
     if (added) {
         dma_clear(channel);

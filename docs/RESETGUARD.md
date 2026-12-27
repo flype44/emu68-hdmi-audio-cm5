@@ -61,6 +61,9 @@ It remains the better choice if several drivers are to share one piece of code.
   hardware are bounded, 100 ms each.
 - It runs under `Disable()`: the interrupt server writes ACTIVE to the channel, and would start it again.
 - `hw.owned` says what there is to undo: nothing, the channel, or the channel and the audio registers.
+- Since 4.5 a reboot during the start is also undone: `rebooting` is tested before the channel is owned, before the
+  registers are set and before the DMA starts. If it is set, the process puts the registers back at once. Until 4.4 that
+  took 250 ms, and a reset meanwhile left the audio FIFO enabled without a channel, which `audio_recover()` does not undo.
 - `rebooting` is set for good: another driver's code may still run before the reset, and nothing must start meanwhile.
 - The driver refuses to be unloaded if another program replaced `ColdReboot()` after it, since that program's code jumps
   into ours, or once a reboot has begun.
@@ -103,6 +106,9 @@ Also checked with the final build:
 
 - After a crash the DMA runs, on memory that is not its own, until a program next plays through the driver.
 - Recovery assumes one driver at a time on HDMI0's audio. It would stop another one that uses the same priorities.
+- If another program's patch refuses the reboot after ours ran, the driver plays nothing more and stays loaded until the
+  next one.
+- With 4.5, not tried: a cold reboot, while playing or during the start.
 - Not tried: a real crash while playing, a refused unloading, two channels left behind.
 
 To repeat the test: play, `C:Emu68Reboot DISKFLUSH COLDREBOOT`, then `HDMIProbe` before anything plays. All the channels

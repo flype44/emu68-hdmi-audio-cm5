@@ -81,6 +81,22 @@ static inline int dma40_choose(uint32_t allowed, const uint32_t cs[DMA40_COUNT],
     return -1;
 }
 
+/* How many of a ring's segments ended since the last call, for the interrupt server. INT is one flag: when interrupts
+ * are held off for longer than a segment, two ends raise it once. CB, read after INT was cleared, tells where the DMA
+ * is. `segment` is where it was, and is moved on. `soon`: the last end was counted much less than a segment ago, so a
+ * CB that did not move means an end already counted; otherwise it means one that CB does not show yet. */
+static inline unsigned dma40_passed(uint32_t cb, uint32_t blocks, unsigned segments, uint32_t *segment, int soon)
+{
+    uint32_t at = cb - (blocks >> 5), passed = 1;
+    if (at < segments) { /* else not in the ring: only the interrupt is known */
+        passed = at >= *segment ? at - *segment : at + segments - *segment;
+        if (!passed && !soon) passed = 1;
+    }
+    *segment += passed;
+    if (*segment >= segments) *segment -= segments;
+    return passed;
+}
+
 /* One control block, stored little-endian: `bytes` of memory at `data` to the FIFO, then the block at `next`.
  * `data` and `next` are physical addresses below 4 GB. */
 static inline void dma40_block(uint32_t *out, uint32_t data, uint32_t bytes, uint32_t next,

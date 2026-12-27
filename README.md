@@ -1,7 +1,7 @@
 # emu68hdmi5.audio
 
 AHI driver for the HDMI output of the Raspberry Pi 5 and Compute Module 5 (BCM2712), for a PiStorm under Emu68 and
-AmigaOS 3.x. Version 4.4 (24.12.2026).
+AmigaOS 3.x. Version 4.6 (27.12.2026).
 
 | Audio ID | Mode | Latency |
 |---|---|---|
@@ -32,20 +32,28 @@ is in memory.
 
 ## State
 
-Tried on one machine only: CM5 with D0 silicon and 2 GB, PiStorm32-lite, Emu68 1.1.0-beta.2, AmigaOS 3.2, AHI 6.6.
+Tried on one machine only: CM5 with D0 silicon and 2 GB, PiStorm32-lite, Emu68 1.1.0-beta.2 (up to 4.5) and 26.0 (4.6),
+AmigaOS 3.2, AHI 6.6.
 
 | | |
 |---|---|
-| Heard | the test tones at 1080p60; LumiAMP alone; LumiAMP and AmigaAMP together on one unit and on two (4.2); 720p60 (4.2) |
-| Checked by counters and by the DMA's data | four programs at once, a fifth refused, both latencies mixed, 80 quick starts and stops (4.2); two programs, 20 starts, unloading (4.3); a cold reboot while playing (4.4) |
-| Not tried | a game, playback for hours, C1 silicon, a Pi 5, more than 2 GB, HDMI1, other physical modes than 1080p60 and 720p60, AHI 4 and 5 |
+| Heard | the test tones at 1080p60; LumiAMP alone; LumiAMP and AmigaAMP together on one unit and on two (4.2); 720p60 (4.2); an internet radio in LumiAMP with Emu68 26.0 (4.6) |
+| Checked by counters and by the DMA's data | four programs at once, a fifth refused, both latencies mixed, 80 quick starts and stops (4.2); two programs, 20 starts, unloading (4.3); a cold reboot while playing (4.4); the four modes, two programs, seven hardware stops, unloading (4.5); `001F0510` with Emu68 26.0 (4.6) |
+| Not tried | with 4.6: the other modes under Emu68 26.0, an older Emu68; since 4.5: a cold reboot, the restart after a fault; a game, playback for hours, C1 silicon, a Pi 5, more than 2 GB, HDMI1, other physical modes than 1080p60 and 720p60, AHI 4 and 5 |
 
 Known problems:
 
+- Up to 4.5, the driver refuses to start with Emu68 26.0 ("HDMI0 registers"): the "ranges" of the SoC bus changed there. Fixed
+  in 4.6 (`docs/STUDY.md`, step 11).
 - Up to 4.3, `ColdReboot()` while a program plays leaves the DMA running in the next AmigaOS session: the last sounds
   loop, the DMA follows overwritten memory, and the driver refuses to start. Fixed in 4.4. After a crash the DMA still
   runs until the next program plays.
-- Low latency can miss a segment (a short glitch) during large copies or deletions in `RAM:`. Cause not proved.
+- Up to 4.4, an interrupt held off for more than 16 ms left the driver one segment behind the DMA until the hardware was
+  given back, and `late` did not show it. Since 4.5 the position comes from the DMA itself, and `missed` counts them.
+- After a DMA fault the hardware is started again once (4.5). After a second one the programs are silent, and one that
+  waits for AHI can wait for ever, until any program starts to play.
+- Up to 4.4, low latency missed a segment (a glitch) at each large deletion in `RAM:`: its handler has priority 10, the
+  driver's process had 5. It has 11 since 4.5 (`docs/STUDY.md`, step 10). The other modes were not affected.
 - One late segment per session was counted with LumiAMP (4.2). Not seen with 4.3 in 15 minutes, read without disturbing
   the driver: probably caused by the measurement (see `docs/STUDY.md`, step 8), not proved.
 - Once, with 4.1, programs were silent although registers and data were right; a reboot cured it. The suspect is the
@@ -119,7 +127,7 @@ A change is checked with: `make test`; `AHITest` in the four modes, with `late`,
 - Peripheral registers are little-endian. Never read `MAI_DATA`.
 - Packet slot 4 belongs to the firmware's SPD infoframe: it is borrowed, saved and restored.
 - The interrupt is level triggered: the server must clear it, or the machine hangs.
-- The process stays at priority 5, by decision: higher could disturb games.
+- The process has priority 11 since 4.5, above the `RAM:` handler's 10 (`docs/STUDY.md`, step 10); games were not tried with it.
 - Opening the driver to read its counters while it starts causes a late segment by itself.
 - On the CM5, `ColdReboot()` hung once with this Emu68; `C:Emu68Reboot DISKFLUSH COLDREBOOT` worked each time on
   2026-12-24. `config.txt` is only read again after a full reset or a power cycle.

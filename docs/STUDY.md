@@ -143,6 +143,27 @@ pectin (MIT, github.com/Cosmo/pectin); copying its code would require keeping it
    with the final build). Another program had already replaced `ColdReboot()` there: the chain went through both, and
    unloading the driver put that vector back. While a segment is sent DEST does not read as the FIFO's address
    (7C721604 for 7C72001C), so it cannot tell whose channel it is. Not tried: a real crash, a refused unloading.
+10. 4.5, after a review of the whole driver:
+    - The interrupt server takes the DMA's position from CB (`dma40_passed()`). Counting interrupts loses a segment when
+      one is held off for longer than 16 ms, since INT is one flag. New counters: `missed`, `irq_gap_us`.
+    - A fault while programs play starts the hardware again, once: they had no way to know that nobody mixed them.
+    - The server no longer sets ACTIVE once `dma_stop()` has begun.
+    - A reboot during the start (see `RESETGUARD.md`).
+    Emu68 1.1.0-beta.2 of 2026-12-26 (`801354e`), its device tree read on the CM5: every node used here is as before, and
+    HDMIProbe finds the same addresses. The DREQ is still the C1 one. RAM is now 01000000 to 38E00000 and 42000000 to
+    74000000. New in `/emu68`: `bcm2712-mbox`, not needed. `/emu68/bcm2712-hvs/version` holds the version register.
+    Run on the CM5 on 2026-12-26, with that Emu68: `HDMITest IRQ` (188 interrupts, 15965 to 16038 us apart, none missed);
+    `RamCheck` (28 places, none wrong); the four modes; two programs of both latencies, `RingCheck` without a
+    difference; seven real stops, each after five quick starts for six of them; idle registers as before; unloading. No
+    FIFO error, no fault. A segment is made in 0.14 to 0.15 ms on average with one program (`AHITest`).
+    **No interrupt was ever missed**, 16264 us at most between two under load: the shift was possible, not seen.
+    **Low latency and RAM: explained.** Copies and deletions of SYS:Libs (24 MB, 139 files) in RAM: give 1 late segment a
+    round, 5 out of 5 with 4.4 and with 4.5. Copies alone: none. Deletions alone: 3 for 3. The same with the driver's
+    process at priority 11 instead of 5: none for 3, the task woken after 0.5 ms at worst instead of 12.6. So the RAM:
+    handler, at priority 10, keeps the CPU; it is not a Forbid(). The 192 ms modes had none.
+    Transfers of 8 MB to RAM: by rxnet do the same: 5 and 6 late segments in 9 s at priority 5, none twice at 11, and the
+    transfers take as long. **The priority is 11 since then.** AHI has no setting for it.
+    Not tried: a cold reboot, a real program, the restart after a fault.
 
 ## Settled, and still to test
 
@@ -151,3 +172,10 @@ pectin (MIT, github.com/Cosmo/pectin); copying its code would require keeping it
 - Cache flushes: DMA reads physical RAM. 68k and physical addresses are equal in the RAM of the device
   tree, which is where the buffers are taken (step 8).
 - C1 silicon (no such board here).
+11. 4.6: Emu68 26.0 (`bbed838`). Its commit 9147b82 rewrites the "ranges" of `/soc@107c000000`: 7C000000 is now at 0:F4000000,
+    the 68k address, where it was at 10:7C000000, the CPU's. No window of `/emu68/bcm2712-mmio` holds that one, so 4.5 found no
+    register and refused to start. `window_cpu()` takes it back to the CPU's address, which the DMA's destination needs, and the
+    rest is as before. `/axi` (the DMA) has not changed.
+    Run on the CM5 on 2026-12-27 with Emu68 26.0, before the version number changed: `AHITest` in `001F0510` for 3 s, 189
+    interrupts, none missed, no late segment, no FIFO error; an internet radio in LumiAMP, heard. The `HDMIProbe` of 4.5 says
+    "HDMI0 registers" there. Not tried: the other modes, an older Emu68 (its address is left as it is, by the host test).
